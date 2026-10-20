@@ -102,6 +102,9 @@
   </div>
   <label>วันนี้ทำอะไรบ้าง (กดเลือกได้หลายอย่าง) <span style="color:#c62828">*</span></label>
   <div class="chips" id="f-acts"></div>
+  <label>☔ ฝนวันนี้ (ที่แปลงที่ทำงานวันนี้) <span style="color:#c62828">*</span></label>
+  <div class="chips" id="f-rain"></div>
+  <div class="hint" style="margin-top:6px">ตกเล็กน้อย = ดินเปียกแค่ผิวหน้า · ตกหนัก = ดินเปียกลึกเกิน 1 คืบ หรือมีน้ำขัง</div>
 </div>
 
 <div class="card hidden" id="sec-water">
@@ -162,6 +165,8 @@ var GAS_URL = 'https://script.google.com/macros/s/AKfycbw2dmmEqiC5y35oyROABYUy5I
 var OPT = {};          // ตัวเลือกจากชีท
 var acts = [];         // กิจกรรมที่เลือก
 var pests = [];        // โรค/แมลงที่เลือก
+var rain = [];         // ฝนวันนี้ (เลือก 1 อย่าง)
+var RAIN_OPTS = ['ไม่ตก', 'ตกเล็กน้อย', 'ตกหนัก'];
 
 function $(id) { return document.getElementById(id); }
 
@@ -421,7 +426,7 @@ function hasPhoto(id) { var el = $(id); return !!(el && el.files && el.files.len
 
 function validate() {
   var st = computeState();
-  var ok = acts.length > 0;
+  var ok = acts.length > 0 && rain.length === 1;
   if (st.hasWater) ok = ok && waterRowsValid();
   if (st.hasFert) ok = ok && fertRowsValid();
   if (st.needsMainPlot) ok = ok && !!$('f-plot').value;
@@ -432,7 +437,8 @@ function validate() {
     $('spray-photo-req').textContent = needPhoto ? '* ต้องถ่ายทุกครั้งที่มียา' : '(ถ้ามี)';
     if (needPhoto && !hasPhoto('f-spray-photo')) { missPhoto = true; ok = false; }
   }
-  $('submit-hint').textContent = missPhoto ? '📷 ยังไม่ได้ถ่ายรูปฉลากยา — ถ่ายก่อนจึงจะส่งได้' : '';
+  $('submit-hint').textContent = missPhoto ? '📷 ยังไม่ได้ถ่ายรูปฉลากยา — ถ่ายก่อนจึงจะส่งได้'
+    : (acts.length > 0 && rain.length !== 1 ? '☔ ยังไม่ได้เลือกว่าวันนี้ฝนตกไหม' : '');
   $('btn-submit').disabled = !ok;
 }
 
@@ -475,6 +481,7 @@ function readPhotoAsBase64(inputEl, maxW) {
 // ---------- โหลดตัวเลือกและโปรไฟล์ ----------
 function init() {
   $('f-date').value = todayISO();
+  makeChips($('f-rain'), RAIN_OPTS, rain, true);
   $('btn-add-water').onclick = addWaterRow;
   $('btn-add-fert').onclick = addFertRow;
   $('f-note').oninput = onActsChange;
@@ -580,6 +587,19 @@ $('btn-submit').onclick = async function () {
       'หมายเหตุ': $('f-note').value.trim(),
       'ผู้บันทึก': recorder
     });
+  }
+
+  // ฝนวันนี้ — เก็บในหมายเหตุของแถวกิจกรรมอื่น 1 แถวต่อการส่ง (ถ้าไม่มีแถวกิจกรรมอื่น สร้างแถว "บันทึกฝน" ใช้แปลงแรกของการส่งนี้)
+  if (rain.length === 1 && records.length) {
+    var rainTxt = 'ฝนวันนี้: ' + rain[0];
+    var other = records.filter(function (r) { return r._type === 'other'; })[0];
+    if (other) { other['หมายเหตุ'] = other['หมายเหตุ'] ? (other['หมายเหตุ'] + ' · ' + rainTxt) : rainTxt; }
+    else {
+      records.push({
+        _type: 'other', 'วันที่': dateVal, 'แปลง': records[0]['แปลง'], 'กิจกรรมหลัก': 'บันทึกฝน',
+        'โรคและแมลงที่พบ': '', 'หมายเหตุ': rainTxt, 'ผู้บันทึก': recorder
+      });
+    }
   }
 
   if (!records.length) { $('btn-submit').disabled = false; $('overlay').style.display = 'none'; return; }
