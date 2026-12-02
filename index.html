@@ -425,6 +425,8 @@ function addFertRow() {
     '<label>ปุ๋ยที่ใส่</label><select class="mr-fert"></select>' +
     '<label class="mr-qlabel">ใส่ต้นละเท่าไร</label><input type="number" class="mr-qty" inputmode="decimal" placeholder="เช่น 200">' +
     '<div class="chips mr-units" style="margin-top:8px"></div>' +
+    '<label class="mr-tlabel">ใส่กี่ต้น</label><input type="number" class="mr-trees" inputmode="numeric" placeholder="จำนวนต้น">' +
+    '<div class="preview mr-total hidden"></div>' +
     '<div class="mr-actions"><span class="mr-remove">✕ ลบแปลงนี้</span></div>';
   $('fert-rows').appendChild(div);
   div._unit = [];
@@ -433,6 +435,7 @@ function addFertRow() {
   div.querySelector('.mr-plot').onchange = function () { refreshFertRow(div); validate(); };
   div.querySelector('.mr-fert').onchange = validate;
   div.querySelector('.mr-qty').oninput = validate;
+  div.querySelector('.mr-trees').oninput = validate;
   div.querySelector('.mr-remove').onclick = function () {
     div.remove();
     if (!$('fert-rows').children.length) addFertRow();
@@ -449,12 +452,36 @@ function refreshFertRow(div) {
   fillProductSelect(sel, visibleFor(OPT['ปุ๋ย'], crops, $('fert-showall').checked), '— เลือกปุ๋ย —', sel.value);
   var per = fertPer(plot);
   div.querySelector('.mr-qlabel').textContent = 'ใส่' + per + 'ละเท่าไร';
+  div.querySelector('.mr-tlabel').textContent = 'ใส่กี่' + per + ' (ถ้าข้ามบาง' + per + ' ให้แก้ตัวเลข)';
+  if (div._plot !== plot) {
+    div._plot = plot;
+    var n = (OPT._trees && OPT._trees[plot]) || '';
+    div.querySelector('.mr-trees').value = n;
+  }
   var old = div._unit[0] ? div._unit[0].split('/')[0] : '';
   div._unit.length = 0;
   var opts = ['กรัม/' + per, 'กิโลกรัม/' + per];
   if (old) div._unit.push(old + '/' + per);
   makeChips(div.querySelector('.mr-units'), opts, div._unit, true);
   div.querySelectorAll('.mr-units .chip').forEach(function (c) { if (div._unit.indexOf(c.textContent) >= 0) c.classList.add('on'); });
+}
+
+function fertTotal(r) {
+  var q = parseFloat(r.querySelector('.mr-qty').value), n = parseFloat(r.querySelector('.mr-trees').value);
+  var u = r._unit && r._unit[0];
+  if (!(q > 0) || !(n > 0) || !u) return null;
+  var grams = q * n * (u.indexOf('กิโลกรัม') === 0 ? 1000 : 1);
+  var kg = grams >= 1000;
+  return { qty: kg ? Math.round(grams / 10) / 100 : Math.round(grams * 100) / 100, unit: kg ? 'กิโลกรัม (kg)' : 'กรัม (g)',
+           note: u.split('/')[1] + 'ละ ' + q + ' ' + u.split('/')[0] + ' × ' + n + ' ' + u.split('/')[1] };
+}
+function updateFertTotals() {
+  $('fert-rows').querySelectorAll('.multi-row').forEach(function (r) {
+    var t = fertTotal(r), box = r.querySelector('.mr-total');
+    if (!t) { box.classList.add('hidden'); return; }
+    box.textContent = '✅ รวมทั้งแปลง: ' + t.qty + ' ' + t.unit.replace(/\s*\(.*\)$/, '') + ' (' + t.note + ')';
+    box.classList.remove('hidden');
+  });
 }
 
 function waterRowsValid() {
@@ -470,7 +497,7 @@ function fertRowsValid() {
   var any = false, bad = false;
   rows.forEach(function (r) {
     if (!r.querySelector('.mr-plot').value) return;
-    var ok = r.querySelector('.mr-fert').value && parseFloat(r.querySelector('.mr-qty').value) > 0 && r._unit && r._unit.length === 1;
+    var ok = r.querySelector('.mr-fert').value && fertTotal(r);
     if (ok) any = true; else bad = true;
   });
   return any && !bad;
@@ -516,9 +543,10 @@ function validate() {
   if (st.hasWater) ok = ok && waterRowsValid();
   if (st.hasFert) ok = ok && fertRowsValid();
   if (st.needsMainPlot) ok = ok && !!$('f-plot').value;
+  updateFertTotals();
   var hint = '';
   if (acts.length > 0 && rain.length !== 1) hint = '☔ ยังไม่ได้เลือกว่าวันนี้ฝนตกไหม';
-  else if (st.hasFert && !fertRowsValid()) hint = '🌿 ปุ๋ย: เลือกแปลง ปุ๋ย ใส่จำนวน และกดเลือกหน่วยให้ครบ';
+  else if (st.hasFert && !fertRowsValid()) hint = '🌿 ปุ๋ย: เลือกแปลง ปุ๋ย ใส่จำนวน กดเลือกหน่วย และใส่จำนวนต้นให้ครบ';
   if (!$('sec-spray').classList.contains('hidden')) {
     var sv = sprayValid();
     ok = ok && sv;
@@ -620,11 +648,13 @@ $('btn-submit').onclick = async function () {
   $('fert-rows').querySelectorAll('.multi-row').forEach(function (r) {
     var plot = r.querySelector('.mr-plot').value;
     if (!plot) return;
+    var ft = fertTotal(r);
     records.push({
       _type: 'fert', 'วันที่': dateVal, 'แปลง': plot, 'กิจกรรมหลัก': 'ใส่ปุ๋ย',
       'ปุ๋ย': r.querySelector('.mr-fert').value,
-      'ปริมาณปุ๋ย': parseFloat(r.querySelector('.mr-qty').value),
-      'หน่วยปุ๋ย': (r._unit && r._unit[0]) || '',
+      'ปริมาณปุ๋ย': ft.qty,
+      'หน่วยปุ๋ย': ft.unit,
+      'หมายเหตุ': 'ปุ๋ยดิน ' + ft.note,
       'ผู้บันทึก': recorder
     });
   });
