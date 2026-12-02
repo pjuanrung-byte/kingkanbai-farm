@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>บันทึกกิจกรรมสวนทุเรียน</title>
+<title>บันทึกกิจกรรมสวน</title>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <style>
   :root {
@@ -61,6 +61,8 @@
   .plot-line input[type=number] { width: 96px; padding: 9px 8px; font-size: 18px; }
   .plot-line .l { font-size: 14px; color: #666; }
   .preview { margin-top: 12px; padding: 12px; background: #fff8e1; border: 1px solid #ffe082; border-radius: 10px; font-size: 15px; line-height: 1.6; }
+  .showall { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #666; margin: 8px 0 0; }
+  .showall input { width: 20px; height: 20px; }
   .mr-remove {
     display: inline-block; color: #c62828; font-size: 14px;
     padding: 6px 4px; cursor: pointer; user-select: none;
@@ -88,7 +90,7 @@
 <body>
 
 <header>
-  <h1>📋 บันทึกกิจกรรมสวนทุเรียน</h1>
+  <h1>📋 บันทึกกิจกรรมสวน (ทุเรียน · พริกไทย)</h1>
   <p id="who">กำลังโหลด...</p>
 </header>
 
@@ -117,18 +119,23 @@
   <h2>3. ปุ๋ยทางดิน 🌿 <span class="hint">(เลือกได้หลายแปลง)</span></h2>
   <div id="fert-rows"></div>
   <button type="button" class="add-row" id="btn-add-fert">+ เพิ่มแปลง</button>
+  <label class="showall"><input type="checkbox" id="fert-showall"> หาปุ๋ยไม่เจอ? ติ๊กเพื่อแสดงทุกตัว</label>
 </div>
 
 <div class="card hidden" id="sec-spray">
   <h2>4. ถังพ่น 💦 <span class="hint">(ยา + ปุ๋ยทางใบ ที่ผสมในถังเดียวกัน)</span></h2>
-  <label>① ติ๊กแปลงที่พ่น และใส่น้ำที่ใช้ (ลิตร) <span style="color:#c62828">*</span></label>
+  <label>① ติ๊กแปลงที่พ่น แล้วใส่จำนวนน้ำที่พ่นจริง (ลิตร) <span style="color:#c62828">*</span></label>
   <div id="spray-plots"></div>
-  <label>② สารที่ใส่ — ปริมาณ <b>ต่อน้ำ 200 ลิตร</b> ตามข้อความใน Line <span style="color:#c62828">*</span></label>
+  <label>② ผสมยาในถังขนาดกี่ลิตร <span style="color:#c62828">*</span></label>
+  <div class="chips" id="f-tank"></div>
+  <label>③ ใส่อะไร เท่าไร ใน <b id="tank-label">ถัง 200 ลิตร</b> (1 ถัง) <span style="color:#c62828">*</span></label>
   <div style="margin:4px 0 10px;padding:10px 12px;background:#ffebee;border:1.5px solid #e57373;border-radius:10px;color:#b71c1c;font-weight:bold;font-size:17px">🚫 ห้ามเติมสารอื่นนอกจากที่เขียนไว้</div>
   <div id="spray-rows"></div>
   <button type="button" class="add-row" id="btn-add-spray">+ เพิ่มสาร</button>
+  <label class="showall"><input type="checkbox" id="spray-showall"> หายาไม่เจอ? ติ๊กเพื่อแสดงทุกตัว</label>
   <div id="spray-preview" class="preview hidden"></div>
-  <label>③ 📷 ถ่ายรูปฉลากยาทุกขวด <span id="spray-photo-req" style="color:#c62828"></span></label>
+  <div class="hint" style="margin-top:8px">ถ้าแต่ละแปลงผสมยาเข้มข้นไม่เท่ากัน ให้ส่งฟอร์มทีละแปลง</div>
+  <label>④ 📷 รูปฉลากยา <span class="hint">(ไม่บังคับ ถ่ายเมื่อใช้ยาตัวใหม่)</span></label>
   <input type="file" accept="image/*" multiple id="f-spray-photo">
   <div id="spray-photo-count" class="hint" style="margin-top:6px"></div>
 </div>
@@ -167,6 +174,7 @@ var acts = [];         // กิจกรรมที่เลือก
 var pests = [];        // โรค/แมลงที่เลือก
 var rain = [];         // ฝนวันนี้ (เลือก 1 อย่าง)
 var RAIN_OPTS = ['ไม่ตก', 'ตกเล็กน้อย', 'ตกหนัก'];
+var LINE_UID = '';     // ใช้ส่งข้อความยืนยันกลับหาคนที่กดส่ง
 
 function $(id) { return document.getElementById(id); }
 
@@ -212,6 +220,38 @@ var SPRAY_CATS = [
   { key: 'bio', opt: 'ชีวภัณฑ์', title: '🦠 ชีวภัณฑ์', f: 'ชีวภัณฑ์', q: 'ปริมาณชีวภัณฑ์', u: 'หน่วยชีวภัณฑ์', drug: false }
 ];
 function sprayCat(key) { return SPRAY_CATS.filter(function (c) { return c.key === key; })[0]; }
+var TANK_OPTS = ['20 ลิตร', '200 ลิตร'];
+var tankSel = ['200 ลิตร'];
+function tankSize() { return parseFloat(tankSel[0]) || 200; }
+
+// ---------- แยกตามพืช + ชื่อสั้น ----------
+function cropOfPlot(p) { return String(p || '').indexOf('พริกไทย') === 0 ? 'พริกไทย' : 'ทุเรียน'; }
+function cropTag(name) { return (OPT._crop && OPT._crop[name]) || 'ทั้งสอง'; }
+function visibleFor(list, crops, showAll) {
+  return (list || []).filter(function (v) {
+    if (showAll || !crops.length) return true;
+    var t = cropTag(v);
+    return t === 'ทั้งสอง' || crops.indexOf(t) >= 0;
+  });
+}
+// ชื่อที่แสดง: ชื่อสั้น ถ้าชื่อสั้นซ้ำกันในรายการ ให้เติมวงเล็บเดิมกลับ
+function displayNames(list) {
+  var count = {};
+  list.forEach(function (v) { var s = shortName(v); count[s] = (count[s] || 0) + 1; });
+  return list.map(function (v) {
+    var s = shortName(v);
+    return count[s] > 1 ? String(v).replace(/^\[[^\]]*\]\s*/, '').replace(/\s+-\s+.*$/, '') : s;
+  });
+}
+function fillProductSelect(el, list, noneLabel, keep) {
+  el.innerHTML = '';
+  el.appendChild(new Option(noneLabel, ''));
+  var names = displayNames(list);
+  list.forEach(function (v, i) { el.appendChild(new Option(names[i], v)); });
+  if (keep && list.indexOf(keep) < 0) el.appendChild(new Option(shortName(keep), keep));
+  el.value = keep || '';
+}
+
 function defaultWater(plot) {
   if (plot.indexOf('ทั้งหมด') >= 0) return 800;
   if (plot.indexOf('หนองสาหร่าย 3') >= 0) return 20;
@@ -230,7 +270,7 @@ function buildSprayPlots() {
     d.querySelector('span').textContent = p;
     d.dataset.plot = p;
     d.querySelector('.sp-water').value = defaultWater(p);
-    d.querySelector('.sp-on').onchange = function () { updateSprayPreview(); validate(); };
+    d.querySelector('.sp-on').onchange = function () { refreshSprayProducts(); updateSprayPreview(); validate(); };
     d.querySelector('.sp-water').oninput = function () { updateSprayPreview(); validate(); };
     box.appendChild(d);
   });
@@ -242,17 +282,12 @@ function addSprayRow() {
   div.innerHTML =
     '<label>สาร</label><select class="sr-prod"></select>' +
     '<div class="row">' +
-      '<div><label>ต่อน้ำ 200 ลิตร</label><input type="number" class="sr-qty" inputmode="decimal" placeholder="เช่น 60"></div>' +
+      '<div><label class="sr-qlabel">ใส่ในถัง ' + tankSize() + ' ลิตร</label><input type="number" class="sr-qty" inputmode="decimal" placeholder="เช่น 60"></div>' +
       '<div><label>หน่วย</label><select class="sr-unit"></select></div>' +
     '</div>' +
     '<div class="mr-actions"><span class="mr-remove">✕ ลบสารนี้</span></div>';
   var sel = div.querySelector('.sr-prod');
-  sel.appendChild(new Option('— เลือกสาร —', ''));
-  SPRAY_CATS.forEach(function (c) {
-    var g = document.createElement('optgroup'); g.label = c.title;
-    (OPT[c.opt] || []).forEach(function (v) { g.appendChild(new Option(v, c.key + '|' + v)); });
-    sel.appendChild(g);
-  });
+  fillSprayProductSelect(sel, '');
   fillSelect(div.querySelector('.sr-unit'), OPT['หน่วย'], '— หน่วย —');
   [sel, div.querySelector('.sr-unit')].forEach(function (el) { el.onchange = function () { updateSprayPreview(); validate(); }; });
   div.querySelector('.sr-qty').oninput = function () { updateSprayPreview(); validate(); };
@@ -262,6 +297,36 @@ function addSprayRow() {
     updateSprayPreview(); validate();
   };
   $('spray-rows').appendChild(div);
+}
+
+function sprayCrops() {
+  var crops = [];
+  sprayPlots().forEach(function (p) { var c = cropOfPlot(p.plot); if (crops.indexOf(c) < 0) crops.push(c); });
+  return crops;
+}
+function fillSprayProductSelect(sel, keep) {
+  var crops = sprayCrops(), showAll = $('spray-showall').checked;
+  sel.innerHTML = '';
+  sel.appendChild(new Option('— เลือกสาร —', ''));
+  var found = !keep;
+  SPRAY_CATS.forEach(function (c) {
+    var list = visibleFor(OPT[c.opt], crops, showAll);
+    var keepName = keep && keep.indexOf(c.key + '|') === 0 ? keep.slice(c.key.length + 1) : '';
+    if (keepName && list.indexOf(keepName) < 0) list = list.concat([keepName]);
+    if (!list.length) return;
+    var g = document.createElement('optgroup'); g.label = c.title;
+    var names = displayNames(list);
+    list.forEach(function (v, i) { g.appendChild(new Option(names[i], c.key + '|' + v)); if (keepName === v) found = true; });
+    sel.appendChild(g);
+  });
+  sel.value = found ? keep : '';
+}
+function refreshSprayProducts() {
+  $('spray-rows').querySelectorAll('.sr-prod').forEach(function (sel) { fillSprayProductSelect(sel, sel.value); });
+}
+function refreshTankLabels() {
+  $('tank-label').textContent = 'ถัง ' + tankSize() + ' ลิตร';
+  $('spray-rows').querySelectorAll('.sr-qlabel').forEach(function (l) { l.textContent = 'ใส่ในถัง ' + tankSize() + ' ลิตร'; });
 }
 
 function sprayPlots() {
@@ -290,7 +355,7 @@ function updateSprayPreview() {
   if (!plots.length || !prods.length) { box.classList.add('hidden'); return; }
   var html = '<b>ระบบจะบันทึกยอดรวมแต่ละแปลงดังนี้</b>';
   plots.forEach(function (pl) {
-    var items = prods.map(function (p) { return shortName(p.name) + ' ' + round2(p.qty * (pl.water || 0) / 200) + ' ' + shortUnit(p.unit); });
+    var items = prods.map(function (p) { return shortName(p.name) + ' ' + round2(p.qty * (pl.water || 0) / tankSize()) + ' ' + shortUnit(p.unit); });
     var div = document.createElement('div'); div.textContent = '• ' + pl.plot + ' (น้ำ ' + (pl.water || 0) + ' ลิตร): ' + items.join(', ');
     html += div.outerHTML;
   });
@@ -358,21 +423,38 @@ function addFertRow() {
   div.innerHTML =
     '<label>แปลง</label><select class="mr-plot"></select>' +
     '<label>ปุ๋ยที่ใส่</label><select class="mr-fert"></select>' +
-    '<div class="row">' +
-      '<div><label>ปริมาณ</label><input type="number" class="mr-qty" inputmode="decimal" placeholder="เช่น 1"></div>' +
-      '<div><label>หน่วย</label><select class="mr-unit"></select></div>' +
-    '</div>' +
+    '<label class="mr-qlabel">ใส่ต้นละเท่าไร</label><input type="number" class="mr-qty" inputmode="decimal" placeholder="เช่น 200">' +
+    '<div class="chips mr-units" style="margin-top:8px"></div>' +
     '<div class="mr-actions"><span class="mr-remove">✕ ลบแปลงนี้</span></div>';
   $('fert-rows').appendChild(div);
+  div._unit = [];
   fillSelect(div.querySelector('.mr-plot'), OPT['แปลง'], '— เลือกแปลง —');
-  fillSelect(div.querySelector('.mr-fert'), OPT['ปุ๋ย'], '— เลือกปุ๋ย —');
-  fillSelect(div.querySelector('.mr-unit'), OPT['หน่วย'], '— หน่วย —');
-  div.querySelector('.mr-plot').onchange = validate;
+  refreshFertRow(div);
+  div.querySelector('.mr-plot').onchange = function () { refreshFertRow(div); validate(); };
+  div.querySelector('.mr-fert').onchange = validate;
+  div.querySelector('.mr-qty').oninput = validate;
   div.querySelector('.mr-remove').onclick = function () {
     div.remove();
     if (!$('fert-rows').children.length) addFertRow();
     validate();
   };
+}
+
+// ปุ๋ยทางดิน: กรองปุ๋ยตามพืชของแปลง + ปุ่มหน่วย กรัม/กิโลกรัม ต่อต้น (พริกไทย = ต่อค้าง)
+function fertPer(plot) { return cropOfPlot(plot) === 'พริกไทย' ? 'ค้าง' : 'ต้น'; }
+function refreshFertRow(div) {
+  var plot = div.querySelector('.mr-plot').value;
+  var crops = plot ? [cropOfPlot(plot)] : [];
+  var sel = div.querySelector('.mr-fert');
+  fillProductSelect(sel, visibleFor(OPT['ปุ๋ย'], crops, $('fert-showall').checked), '— เลือกปุ๋ย —', sel.value);
+  var per = fertPer(plot);
+  div.querySelector('.mr-qlabel').textContent = 'ใส่' + per + 'ละเท่าไร';
+  var old = div._unit[0] ? div._unit[0].split('/')[0] : '';
+  div._unit.length = 0;
+  var opts = ['กรัม/' + per, 'กิโลกรัม/' + per];
+  if (old) div._unit.push(old + '/' + per);
+  makeChips(div.querySelector('.mr-units'), opts, div._unit, true);
+  div.querySelectorAll('.mr-units .chip').forEach(function (c) { if (div._unit.indexOf(c.textContent) >= 0) c.classList.add('on'); });
 }
 
 function waterRowsValid() {
@@ -385,9 +467,13 @@ function waterRowsValid() {
 function fertRowsValid() {
   var rows = $('fert-rows').querySelectorAll('.multi-row');
   if (!rows.length) return false;
-  var any = false;
-  rows.forEach(function (r) { if (r.querySelector('.mr-plot').value) any = true; });
-  return any;
+  var any = false, bad = false;
+  rows.forEach(function (r) {
+    if (!r.querySelector('.mr-plot').value) return;
+    var ok = r.querySelector('.mr-fert').value && parseFloat(r.querySelector('.mr-qty').value) > 0 && r._unit && r._unit.length === 1;
+    if (ok) any = true; else bad = true;
+  });
+  return any && !bad;
 }
 
 // ---------- สถานะฟอร์ม ----------
@@ -430,15 +516,15 @@ function validate() {
   if (st.hasWater) ok = ok && waterRowsValid();
   if (st.hasFert) ok = ok && fertRowsValid();
   if (st.needsMainPlot) ok = ok && !!$('f-plot').value;
-  var missPhoto = false;
+  var hint = '';
+  if (acts.length > 0 && rain.length !== 1) hint = '☔ ยังไม่ได้เลือกว่าวันนี้ฝนตกไหม';
+  else if (st.hasFert && !fertRowsValid()) hint = '🌿 ปุ๋ย: เลือกแปลง ปุ๋ย ใส่จำนวน และกดเลือกหน่วยให้ครบ';
   if (!$('sec-spray').classList.contains('hidden')) {
-    ok = ok && sprayValid();
-    var needPhoto = sprayHasDrug();
-    $('spray-photo-req').textContent = needPhoto ? '* ต้องถ่ายทุกครั้งที่มียา' : '(ถ้ามี)';
-    if (needPhoto && !hasPhoto('f-spray-photo')) { missPhoto = true; ok = false; }
+    var sv = sprayValid();
+    ok = ok && sv;
+    if (!sv && !hint) hint = '💦 ถังพ่น: ติ๊กแปลง เลือกสาร ใส่จำนวน และหน่วยให้ครบ';
   }
-  $('submit-hint').textContent = missPhoto ? '📷 ยังไม่ได้ถ่ายรูปฉลากยา — ถ่ายก่อนจึงจะส่งได้'
-    : (acts.length > 0 && rain.length !== 1 ? '☔ ยังไม่ได้เลือกว่าวันนี้ฝนตกไหม' : '');
+  $('submit-hint').textContent = hint;
   $('btn-submit').disabled = !ok;
 }
 
@@ -452,36 +538,19 @@ function overlay(icon, msg, sub) {
   $('overlay').style.display = 'flex';
 }
 
-// ---------- อ่านรูปฉลากยา + ย่อขนาดก่อนส่ง (กันไฟล์ใหญ่เกิน) ----------
-function readPhotoAsBase64(inputEl, maxW) {
-  return new Promise(function (resolve) {
-    var file = inputEl.files && inputEl.files[0];
-    if (!file) { resolve(''); return; }
-    var reader = new FileReader();
-    reader.onload = function () {
-      var img = new Image();
-      img.onload = function () {
-        var scale = Math.min(1, maxW / img.width);
-        var w = Math.max(1, Math.round(img.width * scale));
-        var h = Math.max(1, Math.round(img.height * scale));
-        var c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        try { resolve(c.toDataURL('image/jpeg', 0.6).split(',')[1]); }
-        catch (e) { resolve(''); }
-      };
-      img.onerror = function () { resolve(''); };
-      img.src = reader.result;
-    };
-    reader.onerror = function () { resolve(''); };
-    reader.readAsDataURL(file);
-  });
-}
-
 // ---------- โหลดตัวเลือกและโปรไฟล์ ----------
 function init() {
   $('f-date').value = todayISO();
   makeChips($('f-rain'), RAIN_OPTS, rain, true);
+  makeChips($('f-tank'), TANK_OPTS, tankSel, true);
+  $('f-tank').querySelectorAll('.chip').forEach(function (c) { if (c.textContent === tankSel[0]) c.classList.add('on'); });
+  $('f-tank').addEventListener('click', function () {
+    if (!tankSel.length) tankSel.push('200 ลิตร'); // ต้องเลือกไว้ 1 ขนาดเสมอ
+    $('f-tank').querySelectorAll('.chip').forEach(function (c) { c.classList.toggle('on', c.textContent === tankSel[0]); });
+    refreshTankLabels(); updateSprayPreview(); validate();
+  });
+  $('spray-showall').onchange = function () { refreshSprayProducts(); validate(); };
+  $('fert-showall').onchange = function () { $('fert-rows').querySelectorAll('.multi-row').forEach(refreshFertRow); validate(); };
   $('btn-add-water').onclick = addWaterRow;
   $('btn-add-fert').onclick = addFertRow;
   $('f-note').oninput = onActsChange;
@@ -498,7 +567,6 @@ function init() {
     .then(function (j) {
       OPT = j.options || {};
       var noSep = function (list) { return (list || []).filter(function (v) { return v.indexOf('—') < 0; }); };
-      var units = OPT['หน่วย'];
       fillSelect($('f-plot'), OPT['แปลง'], '— เลือกแปลง —');
       makeChips($('f-acts'), OPT['กิจกรรมหลัก'], acts);
       makeChips($('f-pests'), noSep(OPT['โรคและแมลงที่พบ']), pests);
@@ -514,7 +582,7 @@ function init() {
       return liff.getProfile();
     })
     .then(function (p) {
-      if (p) { $('f-name').value = p.displayName; $('who').textContent = 'ผู้บันทึก: ' + p.displayName; }
+      if (p) { $('f-name').value = p.displayName; $('who').textContent = 'ผู้บันทึก: ' + p.displayName; LINE_UID = p.userId || ''; }
     })
     .catch(function () { $('who').textContent = 'กรอกชื่อผู้บันทึกด้านล่าง'; });
 }
@@ -555,24 +623,25 @@ $('btn-submit').onclick = async function () {
     records.push({
       _type: 'fert', 'วันที่': dateVal, 'แปลง': plot, 'กิจกรรมหลัก': 'ใส่ปุ๋ย',
       'ปุ๋ย': r.querySelector('.mr-fert').value,
-      'ปริมาณปุ๋ย': r.querySelector('.mr-qty').value,
-      'หน่วยปุ๋ย': r.querySelector('.mr-unit').value,
+      'ปริมาณปุ๋ย': parseFloat(r.querySelector('.mr-qty').value),
+      'หน่วยปุ๋ย': (r._unit && r._unit[0]) || '',
       'ผู้บันทึก': recorder
     });
   });
 
-  // ถังพ่น — 1 แถวต่อ (แปลง × สาร) ปริมาณ = ต่อ 200 ลิตร × น้ำจริง ÷ 200
+  // ถังพ่น — 1 แถวต่อ (แปลง × สาร) ปริมาณรวม = ที่ใส่ต่อถัง × น้ำที่พ่นจริง ÷ ขนาดถัง
   if (!$('sec-spray').classList.contains('hidden')) {
     var sprayActs = acts.filter(actIsSpray).join(', ');
     var prods = sprayProducts().filter(function (p) { return p.qty > 0 && p.unit; });
+    var tank = tankSize();
     sprayPlots().forEach(function (pl) {
       prods.forEach(function (p) {
         var c = sprayCat(p.cat), rec = {
           _type: 'spray', 'วันที่': dateVal, 'แปลง': pl.plot, 'กิจกรรมหลัก': sprayActs,
-          'หมายเหตุ': 'ถังพ่น น้ำ ' + pl.water + ' ลิตร (สูตรต่อ 200 ลิตร: ' + p.qty + ' ' + shortUnit(p.unit) + ')',
+          'หมายเหตุ': 'ถังพ่น น้ำ ' + pl.water + ' ลิตร (ผสม ' + p.qty + ' ' + shortUnit(p.unit) + ' ต่อถัง ' + tank + ' ลิตร)',
           'ผู้บันทึก': recorder
         };
-        rec[c.f] = p.name; rec[c.q] = round2(p.qty * pl.water / 200); rec[c.u] = p.unit;
+        rec[c.f] = p.name; rec[c.q] = round2(p.qty * pl.water / tank); rec[c.u] = p.unit;
         records.push(rec);
       });
     });
@@ -608,17 +677,20 @@ $('btn-submit').onclick = async function () {
   fetch(GAS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'submit', data: records, photos: photos })
+    body: JSON.stringify({ action: 'submit', data: records, photos: photos, uid: LINE_UID })
   })
     .then(function (r) { return r.json(); })
     .then(function (j) {
       if (j.ok) {
-        overlay('✅', 'บันทึกเรียบร้อย!', 'ปิดหน้านี้ได้เลย');
-        setTimeout(function () { if (liff.isInClient()) liff.closeWindow(); }, 1800);
+        var saved = (j.count != null) ? j.count : records.length, skipped = j.skipped || 0;
+        if (saved === 0) overlay('✅', 'มีคนบันทึกงานนี้ไว้แล้ว', 'ไม่ต้องส่งซ้ำ ปิดหน้านี้ได้เลย');
+        else if (skipped > 0) overlay('✅', 'บันทึกแล้ว ' + saved + ' รายการ', 'ข้าม ' + skipped + ' รายการ เพราะมีคนบันทึกไว้แล้ว');
+        else overlay('✅', 'บันทึกเรียบร้อย!', 'ปิดหน้านี้ได้เลย');
+        setTimeout(function () { if (liff.isInClient()) liff.closeWindow(); }, 2500);
       } else { throw new Error(j.error || 'save failed'); }
     })
     .catch(function () {
-      overlay('❌', 'ส่งไม่สำเร็จ', 'เช็คอินเทอร์เน็ตแล้วลองกดส่งใหม่');
+      overlay('❌', 'ส่งไม่สำเร็จ', 'เช็คอินเทอร์เน็ต แล้วกดส่งอีกครั้งได้เลย (ระบบไม่บันทึกซ้ำ)');
       $('btn-submit').disabled = false;
       setTimeout(function () { $('overlay').style.display = 'none'; }, 2500);
     });
